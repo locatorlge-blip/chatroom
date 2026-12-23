@@ -6,116 +6,150 @@
   <title>Shared Room Chat</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
+      --bg: #0b1120;
+      --panel: #111827;
+      --surface: #1f2937;
+      --mine: #0284c7;
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --border: #334155;
+      --border: #273549;
       --warn: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
       min-height: 100dvh;
       display: grid;
       place-items: center;
-      padding: 16px;
+      padding: 14px;
     }
     .app {
       width: 100%;
-      max-width: 720px;
-      height: 84dvh;
+      max-width: 740px;
+      height: 86dvh;
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 16px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
     header {
-      padding: 14px 18px;
+      padding: 12px 18px;
       border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
+      background: rgba(15, 23, 42, 0.75);
     }
     header h1 { font-size: 1rem; margin: 0; }
-    .me { font-size: 0.875rem; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .me { font-size: 0.85rem; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     button {
       font: inherit;
-      border-radius: 8px;
+      border-radius: 999px;
       border: 1px solid var(--border);
       background: transparent;
       color: var(--accent);
-      padding: 6px 10px;
+      padding: 5px 11px;
       cursor: pointer;
     }
+    button:hover { border-color: var(--accent); }
     button.primary {
       background: var(--accent);
-      color: #0f172a;
+      color: #0b1120;
       border: none;
       font-weight: 600;
-      padding: 10px 16px;
+      padding: 9px 16px;
     }
     button.warn { color: var(--warn); }
+
     #messages {
       flex: 1;
       overflow-y: auto;
-      padding: 16px 18px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 4px;
     }
-    .msg {
-      background: rgba(15, 23, 42, 0.55);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      word-break: break-word;
-    }
-    .meta {
+    .msg-group {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-bottom: 4px;
+      flex-direction: column;
+      gap: 3px;
+      margin-top: 10px;
+      max-width: 78%;
     }
-    .author-wrap { display: inline-flex; align-items: center; gap: 6px; }
-    .author { color: var(--accent); font-weight: 600; }
+    .msg-group.incoming { align-self: flex-start; align-items: flex-start; }
+    .msg-group.outgoing { align-self: flex-end; align-items: flex-end; }
+    .msg-header {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      padding: 0 6px;
+      margin-bottom: 2px;
+    }
+    .author { color: var(--text); font-weight: 600; }
     .tag {
-      font-size: 0.68rem;
+      font-size: 0.66rem;
       line-height: 1;
       color: var(--muted);
       background: rgba(148, 163, 184, 0.14);
       border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 999px;
       padding: 2px 6px;
-      letter-spacing: 0.03em;
     }
+    .bubble {
+      padding: 9px 13px;
+      border-radius: 18px;
+      font-size: 0.94rem;
+      line-height: 1.38;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .incoming .bubble {
+      background: var(--surface);
+      color: var(--text);
+      border-bottom-left-radius: 6px;
+    }
+    .outgoing .bubble {
+      background: var(--mine);
+      color: #ffffff;
+      border-bottom-right-radius: 6px;
+    }
+    .msg-time {
+      font-size: 0.68rem;
+      color: var(--muted);
+      padding: 0 6px;
+      margin-top: 2px;
+    }
+
+    #status { padding: 4px 18px 6px; font-size: 0.76rem; color: var(--muted); }
     form#composer {
       display: flex;
       gap: 8px;
-      padding: 12px;
+      padding: 10px 14px 14px;
       border-top: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.4);
+      background: rgba(15, 23, 42, 0.65);
     }
     input {
       flex: 1;
-      padding: 10px 12px;
+      padding: 10px 14px;
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 999px;
       font: inherit;
     }
+    input:focus { outline: none; border-color: var(--accent); }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -123,6 +157,7 @@
       display: grid;
       place-items: center;
       padding: 16px;
+      z-index: 20;
     }
     .modal-backdrop[hidden] { display: none; }
     .modal {
@@ -130,7 +165,7 @@
       max-width: 470px;
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 16px;
       padding: 20px;
       display: flex;
       flex-direction: column;
@@ -146,13 +181,12 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 8px 12px;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 10px;
       font-size: 0.86rem;
     }
     .member-actions { display: flex; gap: 6px; }
-    #status { padding: 0 18px 8px; font-size: 0.8rem; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -294,8 +328,8 @@
     const memberListEl = document.getElementById("member-list");
     const signOutBtn = document.getElementById("sign-out-btn");
 
-    let activeSession = null; // { displayName, key, pin, tag, isAdmin }
-    const renderedRows = new Map();
+    let activeSession = null;
+    const messageCache = new Map(); // key -> data
 
     function normalizeKey(name) {
       return name.trim().toLowerCase().replace(/[.#$[\]/]/g, "_");
@@ -311,6 +345,67 @@
       if (placeholderText) messageInput.placeholder = placeholderText;
     }
 
+    function rebuildMessagesView() {
+      messagesEl.innerHTML = "";
+      let lastGroup = null;
+      let lastSenderKey = null;
+
+      const entries = Array.from(messageCache.entries()).sort((a, b) =>
+        a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0
+      );
+
+      for (const [, data] of entries) {
+        const senderKey = data.accountKey || data.name || "unknown";
+        const isOutgoing = Boolean(activeSession && data.accountKey === activeSession.key);
+        const directionClass = isOutgoing ? "outgoing" : "incoming";
+
+        if (!lastGroup || lastSenderKey !== senderKey || lastGroup.dataset.dir !== directionClass) {
+          const group = document.createElement("div");
+          group.className = `msg-group ${directionClass}`;
+          group.dataset.dir = directionClass;
+
+          const header = document.createElement("div");
+          header.className = "msg-header";
+
+          const author = document.createElement("span");
+          author.className = "author";
+          author.textContent = String(data.name || "Unknown");
+          header.append(author);
+
+          const tagValue = normalizeTag(data.tag);
+          if (tagValue) {
+            const badge = document.createElement("span");
+            badge.className = "tag";
+            badge.textContent = tagValue;
+            header.append(badge);
+          }
+
+          group.append(header);
+          messagesEl.append(group);
+          lastGroup = group;
+          lastSenderKey = senderKey;
+        }
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = String(data.text || "");
+        lastGroup.append(bubble);
+
+        const ts = typeof data.createdAt === "number" ? new Date(data.createdAt) : null;
+        let timeEl = lastGroup.querySelector(".msg-time");
+        if (!timeEl) {
+          timeEl = document.createElement("div");
+          timeEl.className = "msg-time";
+          lastGroup.append(timeEl);
+        }
+        timeEl.textContent = ts
+          ? ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "sending...";
+      }
+
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
     function applySession(session) {
       activeSession = session;
       if (!session) {
@@ -319,6 +414,7 @@
         editNameBtn.hidden = true;
         setChatEnabled(false, "Sign in with an account created by Angelo...");
         authModal.hidden = false;
+        rebuildMessagesView();
         return;
       }
       sessionStorage.setItem("chat_session", JSON.stringify(session));
@@ -328,7 +424,8 @@
         : `Chatting as ${session.displayName}${tagSuffix}`;
       editNameBtn.hidden = false;
       authModal.hidden = true;
-      setChatEnabled(true, `Chatting as ${session.displayName}...`);
+      setChatEnabled(true, `Message as ${session.displayName}...`);
+      rebuildMessagesView();
       messageInput.focus();
     }
 
@@ -347,10 +444,14 @@
           get(ref(db, "meta/adminDisplayName")),
           get(ref(db, "meta/adminTag"))
         ]);
-        const savedAdminName = savedAdminNameSnap.val() || "Angelo";
-        const savedAdminTag = normalizeTag(savedAdminTagSnap.val() || "ADMIN");
         authError.textContent = "";
-        applySession({ displayName: savedAdminName, key: ADMIN_NAME, pin: ADMIN_PIN, tag: savedAdminTag, isAdmin: true });
+        applySession({
+          displayName: savedAdminNameSnap.val() || "Angelo",
+          key: ADMIN_NAME,
+          pin: ADMIN_PIN,
+          tag: normalizeTag(savedAdminTagSnap.val() || "ADMIN"),
+          isAdmin: true
+        });
         return;
       }
 
@@ -548,91 +649,36 @@
       statusEl.textContent = `Members error: ${err.message}`;
     });
 
-    function isExpired(createdAt) {
-      return typeof createdAt === "number" && (Date.now() - createdAt) >= TEN_HOURS_MS;
-    }
-
-    function renderMessage(key, data) {
-      if (renderedRows.has(key) || isExpired(data.createdAt)) return;
-      const row = document.createElement("article");
-      row.className = "msg";
-
-      const meta = document.createElement("div");
-      meta.className = "meta";
-
-      const authorWrap = document.createElement("span");
-      authorWrap.className = "author-wrap";
-
-      const author = document.createElement("span");
-      author.className = "author";
-      author.textContent = String(data.name || "Unknown");
-      authorWrap.append(author);
-
-      const tagValue = normalizeTag(data.tag);
-      if (tagValue) {
-        const badge = document.createElement("span");
-        badge.className = "tag";
-        badge.textContent = tagValue;
-        authorWrap.append(badge);
-      }
-
-      const time = document.createElement("span");
-      const ts = typeof data.createdAt === "number" ? new Date(data.createdAt) : null;
-      time.textContent = ts ? ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "now";
-
-      meta.append(authorWrap, time);
-
-      const body = document.createElement("div");
-      body.textContent = String(data.text || "");
-
-      row.append(meta, body);
-      messagesEl.appendChild(row);
-      renderedRows.set(key, row);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
-
     onChildAdded(messagesQuery, (snapshot) => {
-      renderMessage(snapshot.key, snapshot.val() || {});
+      messageCache.set(snapshot.key, snapshot.val() || {});
+      rebuildMessagesView();
       statusEl.textContent = "Live (auto-clears every 10h)";
     }, (err) => {
       statusEl.textContent = `Connection error: ${err.message}`;
     });
 
     onChildRemoved(messagesQuery, (snapshot) => {
-      const row = renderedRows.get(snapshot.key);
-      if (row) {
-        row.remove();
-        renderedRows.delete(snapshot.key);
-      }
+      messageCache.delete(snapshot.key);
+      rebuildMessagesView();
     });
 
     async function enforceTenHourReset() {
       try {
+        const snap = await get(lastResetRef);
         const now = Date.now();
-        let didReset = false;
-        await runTransaction(lastResetRef, (current) => {
-          if (typeof current !== "number" || (now - current) >= TEN_HOURS_MS) {
-            didReset = true;
-            return now;
-          }
-          return current;
-        });
-
-        if (didReset) {
-          await remove(messagesRootRef);
+        if (!snap.exists()) {
+          // Initialize timer on first run without wiping existing messages
+          await runTransaction(lastResetRef, (curr) => (typeof curr === "number" ? curr : now));
           return;
         }
-
-        const snap = await get(messagesRootRef);
-        if (!snap.exists()) return;
-        const staleDeletes = [];
-        snap.forEach((child) => {
-          const ts = child.val()?.createdAt;
-          if (isExpired(ts)) {
-            staleDeletes.push(remove(ref(db, `messages/${child.key}`)));
-          }
-        });
-        if (staleDeletes.length) await Promise.all(staleDeletes);
+        const lastReset = snap.val();
+        if (typeof lastReset === "number" && (now - lastReset) >= TEN_HOURS_MS) {
+          await runTransaction(lastResetRef, (curr) => {
+            if (typeof curr === "number" && (now - curr) >= TEN_HOURS_MS) return now;
+            return curr;
+          });
+          await remove(messagesRootRef);
+        }
       } catch {
         // Ignore transient errors
       }
@@ -661,7 +707,6 @@
 
       setChatEnabled(false);
       try {
-        await enforceTenHourReset();
         await push(messagesRootRef, {
           name: effectiveName,
           tag: effectiveTag,
@@ -670,6 +715,7 @@
           createdAt: serverTimestamp()
         });
         messageInput.value = "";
+        await enforceTenHourReset();
       } catch (err) {
         statusEl.textContent = `Failed to send: ${err.message}`;
       } finally {
