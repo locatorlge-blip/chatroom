@@ -12,6 +12,7 @@
       --muted: #94a3b8;
       --accent: #38bdf8;
       --border: #334155;
+      --warn: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,8 +27,8 @@
     }
     .app {
       width: 100%;
-      max-width: 680px;
-      height: 82dvh;
+      max-width: 720px;
+      height: 84dvh;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -42,18 +43,27 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
     header h1 { font-size: 1rem; margin: 0; }
-    .me { font-size: 0.875rem; color: var(--muted); }
-    .me button {
-      margin-left: 8px;
+    .me { font-size: 0.875rem; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
       background: transparent;
       color: var(--accent);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 4px 8px;
+      padding: 6px 10px;
       cursor: pointer;
     }
+    button.primary {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      font-weight: 600;
+      padding: 10px 16px;
+    }
+    button.warn { color: var(--warn); }
     #messages {
       flex: 1;
       overflow-y: auto;
@@ -84,29 +94,19 @@
       border-top: 1px solid var(--border);
       background: rgba(15, 23, 42, 0.4);
     }
-    input, button {
-      font: inherit;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
     input {
       flex: 1;
       padding: 10px 12px;
       background: var(--bg);
       color: var(--text);
-    }
-    button.primary {
-      background: var(--accent);
-      color: #0f172a;
-      border: none;
-      font-weight: 600;
-      padding: 10px 16px;
-      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
     }
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(2, 6, 23, 0.8);
+      background: rgba(2, 6, 23, 0.82);
       display: grid;
       place-items: center;
       padding: 16px;
@@ -114,15 +114,29 @@
     .modal-backdrop[hidden] { display: none; }
     .modal {
       width: 100%;
-      max-width: 380px;
+      max-width: 440px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-    .modal h2 { margin: 0 0 8px; font-size: 1.1rem; }
-    .modal p { margin: 0 0 14px; color: var(--muted); font-size: 0.9rem; }
-    .modal form { display: flex; gap: 8px; }
+    .modal h2, .modal h3 { margin: 0; font-size: 1.05rem; }
+    .modal p { margin: 0; color: var(--muted); font-size: 0.88rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .err { color: #fca5a5; font-size: 0.84rem; min-height: 1.1em; }
+    .member-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .member-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.86rem;
+    }
     #status { padding: 0 18px 8px; font-size: 0.8rem; color: var(--muted); }
   </style>
 </head>
@@ -131,8 +145,9 @@
     <header>
       <h1>Shared Room Chat</h1>
       <div class="me">
-        <span id="current-name">Not joined</span>
-        <button id="change-name-btn" type="button">Change name</button>
+        <span id="current-name">Not signed in</span>
+        <button id="open-admin-btn" type="button" class="warn">Admin (Angelo)</button>
+        <button id="sign-out-btn" type="button">Sign out</button>
       </div>
     </header>
 
@@ -140,19 +155,44 @@
     <div id="status">Connecting...</div>
 
     <form id="composer" autocomplete="off">
-      <input id="message-input" type="text" maxlength="500" placeholder="Type a message everyone can see..." disabled required />
+      <input id="message-input" type="text" maxlength="500" placeholder="Sign in with an account created by Angelo..." disabled required />
       <button class="primary" type="submit" disabled>Send</button>
     </form>
   </main>
 
-  <div id="name-modal" class="modal-backdrop">
+  <!-- Account Login Modal -->
+  <div id="auth-modal" class="modal-backdrop">
     <div class="modal">
-      <h2>Enter your display name</h2>
-      <p>No account needed. Everyone in the room will see this name.</p>
-      <form id="name-form">
-        <input id="name-input" type="text" maxlength="30" placeholder="e.g. Alex" required autofocus />
-        <button class="primary" type="submit">Join</button>
+      <h2>Sign in to your account</h2>
+      <p>Your name and PIN must be created by Angelo. Names are locked to each account.</p>
+      <form id="auth-form" class="row">
+        <input id="auth-name" type="text" maxlength="30" placeholder="Account name" required autofocus />
+        <input id="auth-pin" type="password" maxlength="12" inputmode="numeric" placeholder="PIN" required style="max-width:110px;" />
+        <button class="primary" type="submit">Open Account</button>
       </form>
+      <div id="auth-error" class="err"></div>
+    </div>
+  </div>
+
+  <!-- Admin Account Manager Modal -->
+  <div id="admin-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h2>Angelo Admin Panel</h2>
+        <button id="close-admin-btn" type="button">Close</button>
+      </div>
+      <p>Create member accounts with a fixed name and PIN. Members cannot change their name.</p>
+      <form id="add-member-form" class="row">
+        <input id="new-member-name" type="text" maxlength="30" placeholder="Member name" required />
+        <input id="new-member-pin" type="text" maxlength="12" inputmode="numeric" placeholder="Member PIN" required style="max-width:120px;" />
+        <button class="primary" type="submit">Create</button>
+      </form>
+      <div class="row">
+        <button id="clear-chat-btn" type="button" class="warn">Clear all chat history</button>
+      </div>
+      <div id="admin-error" class="err"></div>
+      <h3>Accounts</h3>
+      <div id="member-list" class="member-list"></div>
     </div>
   </div>
 
@@ -160,8 +200,13 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
     import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
     import {
-      getDatabase, ref, push, query, limitToLast, onChildAdded, serverTimestamp
+      getDatabase, ref, set, remove, get, push, query, limitToLast,
+      onChildAdded, onChildRemoved, onValue, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+    const ADMIN_NAME = "angelo";
+    const ADMIN_PIN = "05"; // Client-side UI gate only (not secret on static hosting)
+    const MAX_STORED_MESSAGES = 100;
 
     const firebaseConfig = {
       apiKey: "AIzaSyC4uyAUZso48nyi41tHHgS9C3OCrJ5vpuk",
@@ -175,55 +220,223 @@
     };
 
     const app = initializeApp(firebaseConfig);
-    isSupported().then((supported) => {
-      if (supported) getAnalytics(app);
-    }).catch(() => {});
-
+    isSupported().then((ok) => { if (ok) getAnalytics(app); }).catch(() => {});
     const db = getDatabase(app);
-    const messagesRef = query(ref(db, "messages"), limitToLast(100));
+
+    const messagesRootRef = ref(db, "messages");
+    const messagesQuery = query(messagesRootRef, limitToLast(MAX_STORED_MESSAGES));
+    const membersRef = ref(db, "members");
 
     const messagesEl = document.getElementById("messages");
     const statusEl = document.getElementById("status");
+    const currentNameEl = document.getElementById("current-name");
     const composerEl = document.getElementById("composer");
     const messageInput = document.getElementById("message-input");
     const sendBtn = composerEl.querySelector("button");
 
-    const nameModal = document.getElementById("name-modal");
-    const nameForm = document.getElementById("name-form");
-    const nameInput = document.getElementById("name-input");
-    const currentNameEl = document.getElementById("current-name");
-    const changeNameBtn = document.getElementById("change-name-btn");
+    const authModal = document.getElementById("auth-modal");
+    const authForm = document.getElementById("auth-form");
+    const authName = document.getElementById("auth-name");
+    const authPin = document.getElementById("auth-pin");
+    const authError = document.getElementById("auth-error");
 
-    let displayName = (sessionStorage.getItem("chat_name") || "").trim();
+    const adminModal = document.getElementById("admin-modal");
+    const openAdminBtn = document.getElementById("open-admin-btn");
+    const closeAdminBtn = document.getElementById("close-admin-btn");
+    const addMemberForm = document.getElementById("add-member-form");
+    const newMemberName = document.getElementById("new-member-name");
+    const newMemberPin = document.getElementById("new-member-pin");
+    const clearChatBtn = document.getElementById("clear-chat-btn");
+    const adminError = document.getElementById("admin-error");
+    const memberListEl = document.getElementById("member-list");
+    const signOutBtn = document.getElementById("sign-out-btn");
 
-    function applyName(name) {
-      displayName = name.trim().slice(0, 30);
-      if (!displayName) {
-        nameModal.hidden = false;
-        messageInput.disabled = true;
-        sendBtn.disabled = true;
+    let activeSession = null; // { displayName, key, pin, isAdmin }
+    const renderedRows = new Map();
+
+    function normalizeKey(name) {
+      return name.trim().toLowerCase().replace(/[.#$[\]/]/g, "_");
+    }
+
+    function setChatEnabled(enabled, placeholderText) {
+      messageInput.disabled = !enabled;
+      sendBtn.disabled = !enabled;
+      if (placeholderText) messageInput.placeholder = placeholderText;
+    }
+
+    function applySession(session) {
+      activeSession = session;
+      if (!session) {
+        sessionStorage.removeItem("chat_session");
+        currentNameEl.textContent = "Not signed in";
+        setChatEnabled(false, "Sign in with an account created by Angelo...");
+        authModal.hidden = false;
         return;
       }
-      sessionStorage.setItem("chat_name", displayName);
-      currentNameEl.textContent = `Chatting as ${displayName}`;
-      nameModal.hidden = true;
-      messageInput.disabled = false;
-      sendBtn.disabled = false;
+      sessionStorage.setItem("chat_session", JSON.stringify(session));
+      currentNameEl.textContent = session.isAdmin
+        ? `Admin: ${session.displayName} (locked)`
+        : `Account: ${session.displayName} (locked)`;
+      authModal.hidden = true;
+      setChatEnabled(true, `Chatting as ${session.displayName}...`);
       messageInput.focus();
     }
 
-    nameForm.addEventListener("submit", (e) => {
+    async function verifyAndLogin(rawName, rawPin) {
+      const displayName = rawName.trim().slice(0, 30);
+      const pin = rawPin.trim();
+      const key = normalizeKey(displayName);
+      if (!displayName || !pin) return;
+
+      if (key === ADMIN_NAME) {
+        if (pin !== ADMIN_PIN) {
+          authError.textContent = "Wrong admin PIN for Angelo.";
+          return;
+        }
+        authError.textContent = "";
+        applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+        return;
+      }
+
+      const snap = await get(ref(db, `members/${key}`));
+      const record = snap.val();
+      if (!record || !record.approved) {
+        authError.textContent = "No account found. Ask Angelo to create your name and PIN.";
+        return;
+      }
+      if (String(record.pin) !== pin) {
+        authError.textContent = "Incorrect PIN for that account.";
+        return;
+      }
+
+      authError.textContent = "";
+      applySession({
+        displayName: record.displayName || displayName,
+        key,
+        pin: String(record.pin),
+        isAdmin: false
+      });
+    }
+
+    authForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      applyName(nameInput.value);
+      try {
+        await verifyAndLogin(authName.value, authPin.value);
+      } catch (err) {
+        authError.textContent = `Login failed: ${err.message}`;
+      }
     });
 
-    changeNameBtn.addEventListener("click", () => {
-      nameInput.value = displayName;
-      nameModal.hidden = false;
-      nameInput.focus();
+    signOutBtn.addEventListener("click", () => {
+      authName.value = "";
+      authPin.value = "";
+      authError.textContent = "";
+      applySession(null);
+      authName.focus();
     });
 
-    function renderMessage(data) {
+    openAdminBtn.addEventListener("click", () => {
+      if (activeSession?.isAdmin) {
+        adminError.textContent = "";
+        adminModal.hidden = false;
+        return;
+      }
+      const pin = prompt("Enter Angelo's admin PIN:");
+      if (pin === ADMIN_PIN) {
+        applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+        adminError.textContent = "";
+        adminModal.hidden = false;
+      } else if (pin !== null) {
+        alert("Only Angelo with PIN 05 can open admin controls.");
+      }
+    });
+
+    closeAdminBtn.addEventListener("click", () => {
+      adminModal.hidden = true;
+    });
+
+    clearChatBtn.addEventListener("click", async () => {
+      if (!activeSession?.isAdmin) return;
+      try {
+        await remove(messagesRootRef);
+        adminError.textContent = "Cleared chat history.";
+      } catch (err) {
+        adminError.textContent = `Could not clear chat: ${err.message}`;
+      }
+    });
+
+    addMemberForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeSession?.isAdmin) {
+        adminError.textContent = "Admin privileges required.";
+        return;
+      }
+      const displayName = newMemberName.value.trim().slice(0, 30);
+      const pin = newMemberPin.value.trim();
+      const key = normalizeKey(displayName);
+      if (!displayName || !pin || key === ADMIN_NAME) {
+        adminError.textContent = "Enter a valid non-admin name and PIN.";
+        return;
+      }
+      try {
+        await set(ref(db, `members/${key}`), {
+          displayName,
+          pin,
+          approved: true,
+          createdBy: "Angelo"
+        });
+        newMemberName.value = "";
+        newMemberPin.value = "";
+        adminError.textContent = `Created account for ${displayName}.`;
+      } catch (err) {
+        adminError.textContent = `Failed to save: ${err.message}`;
+      }
+    });
+
+    function renderMembers(membersObj) {
+      memberListEl.innerHTML = "";
+      const entries = Object.entries(membersObj || {});
+      if (!entries.length) {
+        memberListEl.innerHTML = '<div class="member-item">No accounts created yet.</div>';
+        return;
+      }
+      for (const [key, info] of entries) {
+        const item = document.createElement("div");
+        item.className = "member-item";
+
+        const label = document.createElement("span");
+        label.textContent = `${info.displayName || key} (PIN: ${info.pin || "?"})`;
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.textContent = "Delete";
+        removeBtn.addEventListener("click", async () => {
+          if (!activeSession?.isAdmin) return;
+          await remove(ref(db, `members/${key}`));
+        });
+
+        item.append(label, removeBtn);
+        memberListEl.appendChild(item);
+      }
+    }
+
+    onValue(membersRef, (snap) => {
+      const members = snap.val() || {};
+      renderMembers(members);
+
+      if (activeSession && !activeSession.isAdmin) {
+        const current = members[activeSession.key];
+        if (!current || !current.approved || String(current.pin) !== String(activeSession.pin)) {
+          statusEl.textContent = "Account removed or PIN changed. Sign in again.";
+          applySession(null);
+        } else if (current.displayName && current.displayName !== activeSession.displayName) {
+          applySession({ ...activeSession, displayName: current.displayName });
+        }
+      }
+    });
+
+    function renderMessage(key, data) {
+      if (renderedRows.has(key)) return;
       const row = document.createElement("article");
       row.className = "msg";
 
@@ -232,7 +445,7 @@
 
       const author = document.createElement("span");
       author.className = "author";
-      author.textContent = String(data.name || "Anonymous");
+      author.textContent = String(data.name || "Unknown");
 
       const time = document.createElement("span");
       const ts = typeof data.createdAt === "number" ? new Date(data.createdAt) : null;
@@ -245,40 +458,105 @@
 
       row.append(meta, body);
       messagesEl.appendChild(row);
+      renderedRows.set(key, row);
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
-    onChildAdded(messagesRef, (snapshot) => {
-      renderMessage(snapshot.val() || {});
+    onChildAdded(messagesQuery, (snapshot) => {
+      renderMessage(snapshot.key, snapshot.val() || {});
       statusEl.textContent = "Live";
     }, (err) => {
       statusEl.textContent = `Connection error: ${err.message}`;
     });
 
+    onChildRemoved(messagesQuery, (snapshot) => {
+      const row = renderedRows.get(snapshot.key);
+      if (row) {
+        row.remove();
+        renderedRows.delete(snapshot.key);
+      }
+    });
+
+    async function pruneOldMessages() {
+      try {
+        const snap = await get(messagesRootRef);
+        if (!snap.exists()) return;
+        const entries = [];
+        snap.forEach((child) => {
+          entries.push({ key: child.key, createdAt: child.val()?.createdAt || 0 });
+        });
+        if (entries.length <= MAX_STORED_MESSAGES) return;
+
+        // Push keys are chronological, so sort by key/timestamp and remove the oldest excess
+        entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        const toDelete = entries.slice(0, entries.length - MAX_STORED_MESSAGES);
+        await Promise.all(toDelete.map((item) => remove(ref(db, `messages/${item.key}`))));
+      } catch {
+        // Ignore permission errors if DB rules restrict deletes to admin
+      }
+    }
+
     composerEl.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!activeSession) return;
       const text = messageInput.value.trim();
-      if (!text || !displayName) return;
+      if (!text) return;
 
-      messageInput.disabled = true;
-      sendBtn.disabled = true;
+      if (!activeSession.isAdmin) {
+        const snap = await get(ref(db, `members/${activeSession.key}`));
+        const current = snap.val();
+        if (!current || !current.approved || String(current.pin) !== String(activeSession.pin)) {
+          statusEl.textContent = "Account invalid or removed. Ask Angelo to check your account.";
+          applySession(null);
+          return;
+        }
+      }
+
+      setChatEnabled(false);
       try {
-        await push(ref(db, "messages"), {
-          name: displayName,
+        await push(messagesRootRef, {
+          name: activeSession.displayName,
+          accountKey: activeSession.key,
           text,
           createdAt: serverTimestamp()
         });
         messageInput.value = "";
+        await pruneOldMessages();
       } catch (err) {
         statusEl.textContent = `Failed to send: ${err.message}`;
       } finally {
-        messageInput.disabled = false;
-        sendBtn.disabled = false;
+        setChatEnabled(true);
         messageInput.focus();
       }
     });
 
-    applyName(displayName);
+    (async () => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("chat_session") || "null");
+        if (!saved?.key || !saved?.pin) {
+          applySession(null);
+          return;
+        }
+        if (saved.key === ADMIN_NAME && saved.pin === ADMIN_PIN) {
+          applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+          return;
+        }
+        const snap = await get(ref(db, `members/${saved.key}`));
+        const current = snap.val();
+        if (current && current.approved && String(current.pin) === String(saved.pin)) {
+          applySession({
+            displayName: current.displayName || saved.displayName,
+            key: saved.key,
+            pin: String(current.pin),
+            isAdmin: false
+          });
+        } else {
+          applySession(null);
+        }
+      } catch {
+        applySession(null);
+      }
+    })();
   </script>
 </body>
 </html>
