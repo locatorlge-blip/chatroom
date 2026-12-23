@@ -268,13 +268,13 @@
     import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
     import {
       getDatabase, ref, set, remove, get, push, query, limitToLast,
-      onChildAdded, onChildRemoved, onValue, runTransaction, serverTimestamp
+      onChildAdded, onChildRemoved, onValue, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 
     const ADMIN_NAME = "angelo";
     const ADMIN_PIN = "05";
     const TEN_HOURS_MS = 10 * 60 * 60 * 1000;
-    const MAX_STORED_MESSAGES = 200;
+    const MAX_STORED_MESSAGES = 100;
 
     const firebaseConfig = {
       apiKey: "AIzaSyC4uyAUZso48nyi41tHHgS9C3OCrJ5vpuk",
@@ -549,7 +549,7 @@
       try {
         await remove(messagesRootRef);
         await set(lastResetRef, Date.now());
-        adminError.textContent = "Cleared chat history and reset the 10-hour timer.";
+        adminError.textContent = "Cleared chat history.";
       } catch (err) {
         adminError.textContent = `Could not clear chat: ${err.message}`;
       }
@@ -652,7 +652,7 @@
     onChildAdded(messagesQuery, (snapshot) => {
       messageCache.set(snapshot.key, snapshot.val() || {});
       rebuildMessagesView();
-      statusEl.textContent = "Live (auto-clears every 10h)";
+      statusEl.textContent = `Live · keeps newest ${MAX_STORED_MESSAGES} · expires after 10h`;
     }, (err) => {
       statusEl.textContent = `Connection error: ${err.message}`;
     });
@@ -662,25 +662,46 @@
       rebuildMessagesView();
     });
 
-    async function enforceTenHourReset() {
+    async function pruneExpiredAndExcessMessages() {
       try {
-        const snap = await get(lastResetRef);
         const now = Date.now();
-        if (!snap.exists()) {
-          // Initialize timer on first run without wiping existing messages
-          await runTransaction(lastResetRef, (curr) => (typeof curr === "number" ? curr : now));
-          return;
+        const resetSnap = await get(lastResetRef);
+        if (!resetSnap.exists()) {
+          await set(lastResetRef, now);
         }
-        const lastReset = snap.val();
-        if (typeof lastReset === "number" && (now - lastReset) >= TEN_HOURS_MS) {
-          await runTransaction(lastResetRef, (curr) => {
-            if (typeof curr === "number" && (now - curr) >= TEN_HOURS_MS) return now;
-            return curr;
-          });
-          await remove(messagesRootRef);
+
+        const snap = await get(messagesRootRef);
+        if (!snap.exists()) return;
+
+        const entries = [];
+        const expiredDeletes = [];
+
+        snap.forEach((child) => {
+          const val = child.val() || {};
+          const ts = val.createdAt;
+          if (typeof ts === "number" && (now - ts) >= TEN_HOURS_MS) {
+            expiredDeletes.push(remove(ref(db, `messages/${child.key}`)));
+          } else {
+            entries.push({ key: child.key, createdAt: typeof ts === "number" ? ts : Number.MAX_SAFE_INTEGER });
+          }
+        });
+
+        if (expiredDeletes.length) {
+          await Promise.all(expiredDeletes);
+          await set(lastResetRef, now);
         }
-      } catch {
-        // Ignore transient errors
+
+        if (entries.length > MAX_STORED_MESSAGES) {
+          entries.sort((a, b) =>
+            a.createdAt !== b.createdAt
+              ? a.createdAt - b.createdAt
+              : (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+          );
+          const excess = entries.slice(0, entries.length - MAX_STORED_MESSAGES);
+          await Promise.all(excess.map((item) => remove(ref(db, `messages/${item.key}`))));
+        }
+      } catch (err) {
+        statusEl.textContent = `Cleanup skipped: ${err.message}`;
       }
     }
 
@@ -715,7 +736,7 @@
           createdAt: serverTimestamp()
         });
         messageInput.value = "";
-        await enforceTenHourReset();
+        await pruneExpiredAndExcessMessages();
       } catch (err) {
         statusEl.textContent = `Failed to send: ${err.message}`;
       } finally {
@@ -725,7 +746,9 @@
     });
 
     (async () => {
-      await enforceTenHourReset();
+      await pruneExpiredAndExcessMessages();
+      setInterval(pruneExpiredAndExcessMessages, 15 * 60 * 1000);
+
       try {
         const saved = JSON.parse(sessionStorage.getItem("chat_session") || "null");
         if (!saved?.key || !saved?.pin) {
