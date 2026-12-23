@@ -82,11 +82,24 @@
     .meta {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       font-size: 0.78rem;
       color: var(--muted);
       margin-bottom: 4px;
     }
+    .author-wrap { display: inline-flex; align-items: center; gap: 6px; }
     .author { color: var(--accent); font-weight: 600; }
+    .tag {
+      font-size: 0.68rem;
+      line-height: 1;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      padding: 2px 6px;
+      letter-spacing: 0.03em;
+    }
     form#composer {
       display: flex;
       gap: 8px;
@@ -114,7 +127,7 @@
     .modal-backdrop[hidden] { display: none; }
     .modal {
       width: 100%;
-      max-width: 440px;
+      max-width: 470px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -125,18 +138,20 @@
     }
     .modal h2, .modal h3 { margin: 0; font-size: 1.05rem; }
     .modal p { margin: 0; color: var(--muted); font-size: 0.88rem; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .err { color: #fca5a5; font-size: 0.84rem; min-height: 1.1em; }
-    .member-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .member-list { display: flex; flex-direction: column; gap: 8px; max-height: 230px; overflow-y: auto; }
     .member-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
       font-size: 0.86rem;
     }
+    .member-actions { display: flex; gap: 6px; }
     #status { padding: 0 18px 8px; font-size: 0.8rem; color: var(--muted); }
   </style>
 </head>
@@ -146,6 +161,7 @@
       <h1>Shared Room Chat</h1>
       <div class="me">
         <span id="current-name">Not signed in</span>
+        <button id="edit-name-btn" type="button" hidden>Edit name</button>
         <button id="open-admin-btn" type="button" class="warn">Admin (Angelo)</button>
         <button id="sign-out-btn" type="button">Sign out</button>
       </div>
@@ -164,13 +180,29 @@
   <div id="auth-modal" class="modal-backdrop">
     <div class="modal">
       <h2>Sign in to your account</h2>
-      <p>Your name and PIN must be created by Angelo. Names are locked to each account.</p>
+      <p>Enter the account name and PIN Angelo created for you.</p>
       <form id="auth-form" class="row">
         <input id="auth-name" type="text" maxlength="30" placeholder="Account name" required autofocus />
         <input id="auth-pin" type="password" maxlength="12" inputmode="numeric" placeholder="PIN" required style="max-width:110px;" />
         <button class="primary" type="submit">Open Account</button>
       </form>
       <div id="auth-error" class="err"></div>
+    </div>
+  </div>
+
+  <!-- Individual Display Name Modal -->
+  <div id="name-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h2>Change Display Name</h2>
+        <button id="close-name-btn" type="button">Close</button>
+      </div>
+      <p>Your login account, PIN, and admin tag stay locked; only your display name changes.</p>
+      <form id="name-form" class="row">
+        <input id="edit-name-input" type="text" maxlength="30" placeholder="New display name" required />
+        <button class="primary" type="submit">Save</button>
+      </form>
+      <div id="name-error" class="err"></div>
     </div>
   </div>
 
@@ -181,14 +213,15 @@
         <h2>Angelo Admin Panel</h2>
         <button id="close-admin-btn" type="button">Close</button>
       </div>
-      <p>Create member accounts with a fixed name and PIN. Members cannot change their name.</p>
+      <p>Create accounts and set a subtle tag (like <code>I</code> for Melody) that stays next to their name.</p>
       <form id="add-member-form" class="row">
         <input id="new-member-name" type="text" maxlength="30" placeholder="Member name" required />
-        <input id="new-member-pin" type="text" maxlength="12" inputmode="numeric" placeholder="Member PIN" required style="max-width:120px;" />
+        <input id="new-member-pin" type="text" maxlength="12" inputmode="numeric" placeholder="PIN" required style="max-width:86px;" />
+        <input id="new-member-tag" type="text" maxlength="8" placeholder="Tag (e.g. I)" style="max-width:96px;" />
         <button class="primary" type="submit">Create</button>
       </form>
       <div class="row">
-        <button id="clear-chat-btn" type="button" class="warn">Clear all chat history</button>
+        <button id="clear-chat-btn" type="button" class="warn">Clear all chat history now</button>
       </div>
       <div id="admin-error" class="err"></div>
       <h3>Accounts</h3>
@@ -201,12 +234,13 @@
     import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
     import {
       getDatabase, ref, set, remove, get, push, query, limitToLast,
-      onChildAdded, onChildRemoved, onValue, serverTimestamp
+      onChildAdded, onChildRemoved, onValue, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 
     const ADMIN_NAME = "angelo";
-    const ADMIN_PIN = "05"; // Client-side UI gate only (not secret on static hosting)
-    const MAX_STORED_MESSAGES = 100;
+    const ADMIN_PIN = "05";
+    const TEN_HOURS_MS = 10 * 60 * 60 * 1000;
+    const MAX_STORED_MESSAGES = 200;
 
     const firebaseConfig = {
       apiKey: "AIzaSyC4uyAUZso48nyi41tHHgS9C3OCrJ5vpuk",
@@ -226,10 +260,12 @@
     const messagesRootRef = ref(db, "messages");
     const messagesQuery = query(messagesRootRef, limitToLast(MAX_STORED_MESSAGES));
     const membersRef = ref(db, "members");
+    const lastResetRef = ref(db, "meta/lastResetAt");
 
     const messagesEl = document.getElementById("messages");
     const statusEl = document.getElementById("status");
     const currentNameEl = document.getElementById("current-name");
+    const editNameBtn = document.getElementById("edit-name-btn");
     const composerEl = document.getElementById("composer");
     const messageInput = document.getElementById("message-input");
     const sendBtn = composerEl.querySelector("button");
@@ -240,22 +276,33 @@
     const authPin = document.getElementById("auth-pin");
     const authError = document.getElementById("auth-error");
 
+    const nameModal = document.getElementById("name-modal");
+    const closeNameBtn = document.getElementById("close-name-btn");
+    const nameForm = document.getElementById("name-form");
+    const editNameInput = document.getElementById("edit-name-input");
+    const nameError = document.getElementById("name-error");
+
     const adminModal = document.getElementById("admin-modal");
     const openAdminBtn = document.getElementById("open-admin-btn");
     const closeAdminBtn = document.getElementById("close-admin-btn");
     const addMemberForm = document.getElementById("add-member-form");
     const newMemberName = document.getElementById("new-member-name");
     const newMemberPin = document.getElementById("new-member-pin");
+    const newMemberTag = document.getElementById("new-member-tag");
     const clearChatBtn = document.getElementById("clear-chat-btn");
     const adminError = document.getElementById("admin-error");
     const memberListEl = document.getElementById("member-list");
     const signOutBtn = document.getElementById("sign-out-btn");
 
-    let activeSession = null; // { displayName, key, pin, isAdmin }
+    let activeSession = null; // { displayName, key, pin, tag, isAdmin }
     const renderedRows = new Map();
 
     function normalizeKey(name) {
       return name.trim().toLowerCase().replace(/[.#$[\]/]/g, "_");
+    }
+
+    function normalizeTag(raw) {
+      return String(raw || "").trim().slice(0, 8);
     }
 
     function setChatEnabled(enabled, placeholderText) {
@@ -269,14 +316,17 @@
       if (!session) {
         sessionStorage.removeItem("chat_session");
         currentNameEl.textContent = "Not signed in";
+        editNameBtn.hidden = true;
         setChatEnabled(false, "Sign in with an account created by Angelo...");
         authModal.hidden = false;
         return;
       }
       sessionStorage.setItem("chat_session", JSON.stringify(session));
+      const tagSuffix = session.tag ? ` [${session.tag}]` : "";
       currentNameEl.textContent = session.isAdmin
-        ? `Admin: ${session.displayName} (locked)`
-        : `Account: ${session.displayName} (locked)`;
+        ? `Admin: ${session.displayName}${tagSuffix}`
+        : `Chatting as ${session.displayName}${tagSuffix}`;
+      editNameBtn.hidden = false;
       authModal.hidden = true;
       setChatEnabled(true, `Chatting as ${session.displayName}...`);
       messageInput.focus();
@@ -293,8 +343,14 @@
           authError.textContent = "Wrong admin PIN for Angelo.";
           return;
         }
+        const [savedAdminNameSnap, savedAdminTagSnap] = await Promise.all([
+          get(ref(db, "meta/adminDisplayName")),
+          get(ref(db, "meta/adminTag"))
+        ]);
+        const savedAdminName = savedAdminNameSnap.val() || "Angelo";
+        const savedAdminTag = normalizeTag(savedAdminTagSnap.val() || "ADMIN");
         authError.textContent = "";
-        applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+        applySession({ displayName: savedAdminName, key: ADMIN_NAME, pin: ADMIN_PIN, tag: savedAdminTag, isAdmin: true });
         return;
       }
 
@@ -314,6 +370,7 @@
         displayName: record.displayName || displayName,
         key,
         pin: String(record.pin),
+        tag: normalizeTag(record.tag),
         isAdmin: false
       });
     }
@@ -324,6 +381,37 @@
         await verifyAndLogin(authName.value, authPin.value);
       } catch (err) {
         authError.textContent = `Login failed: ${err.message}`;
+      }
+    });
+
+    editNameBtn.addEventListener("click", () => {
+      if (!activeSession) return;
+      editNameInput.value = activeSession.displayName;
+      nameError.textContent = "";
+      nameModal.hidden = false;
+      editNameInput.focus();
+    });
+
+    closeNameBtn.addEventListener("click", () => {
+      nameModal.hidden = true;
+    });
+
+    nameForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeSession) return;
+      const nextName = editNameInput.value.trim().slice(0, 30);
+      if (!nextName) return;
+
+      try {
+        if (activeSession.isAdmin) {
+          await set(ref(db, "meta/adminDisplayName"), nextName);
+        } else {
+          await set(ref(db, `members/${activeSession.key}/displayName`), nextName);
+        }
+        applySession({ ...activeSession, displayName: nextName });
+        nameModal.hidden = true;
+      } catch (err) {
+        nameError.textContent = `Could not update name: ${err.message}`;
       }
     });
 
@@ -343,7 +431,7 @@
       }
       const pin = prompt("Enter Angelo's admin PIN:");
       if (pin === ADMIN_PIN) {
-        applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+        applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, tag: "ADMIN", isAdmin: true });
         adminError.textContent = "";
         adminModal.hidden = false;
       } else if (pin !== null) {
@@ -359,7 +447,8 @@
       if (!activeSession?.isAdmin) return;
       try {
         await remove(messagesRootRef);
-        adminError.textContent = "Cleared chat history.";
+        await set(lastResetRef, Date.now());
+        adminError.textContent = "Cleared chat history and reset the 10-hour timer.";
       } catch (err) {
         adminError.textContent = `Could not clear chat: ${err.message}`;
       }
@@ -373,6 +462,7 @@
       }
       const displayName = newMemberName.value.trim().slice(0, 30);
       const pin = newMemberPin.value.trim();
+      const tag = normalizeTag(newMemberTag.value);
       const key = normalizeKey(displayName);
       if (!displayName || !pin || key === ADMIN_NAME) {
         adminError.textContent = "Enter a valid non-admin name and PIN.";
@@ -382,12 +472,14 @@
         await set(ref(db, `members/${key}`), {
           displayName,
           pin,
+          tag,
           approved: true,
           createdBy: "Angelo"
         });
         newMemberName.value = "";
         newMemberPin.value = "";
-        adminError.textContent = `Created account for ${displayName}.`;
+        newMemberTag.value = "";
+        adminError.textContent = `Created ${displayName}${tag ? ` with tag "${tag}"` : ""}.`;
       } catch (err) {
         adminError.textContent = `Failed to save: ${err.message}`;
       }
@@ -405,7 +497,21 @@
         item.className = "member-item";
 
         const label = document.createElement("span");
-        label.textContent = `${info.displayName || key} (PIN: ${info.pin || "?"})`;
+        const tagText = info.tag ? ` · tag: ${info.tag}` : "";
+        label.textContent = `${info.displayName || key} (PIN: ${info.pin || "?"}${tagText})`;
+
+        const actions = document.createElement("div");
+        actions.className = "member-actions";
+
+        const tagBtn = document.createElement("button");
+        tagBtn.type = "button";
+        tagBtn.textContent = "Tag";
+        tagBtn.addEventListener("click", async () => {
+          if (!activeSession?.isAdmin) return;
+          const next = prompt(`Set subtle tag for ${info.displayName || key} (leave blank to remove):`, info.tag || "");
+          if (next === null) return;
+          await set(ref(db, `members/${key}/tag`), normalizeTag(next));
+        });
 
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
@@ -415,7 +521,8 @@
           await remove(ref(db, `members/${key}`));
         });
 
-        item.append(label, removeBtn);
+        actions.append(tagBtn, removeBtn);
+        item.append(label, actions);
         memberListEl.appendChild(item);
       }
     }
@@ -429,29 +536,51 @@
         if (!current || !current.approved || String(current.pin) !== String(activeSession.pin)) {
           statusEl.textContent = "Account removed or PIN changed. Sign in again.";
           applySession(null);
-        } else if (current.displayName && current.displayName !== activeSession.displayName) {
-          applySession({ ...activeSession, displayName: current.displayName });
+          return;
+        }
+        const latestTag = normalizeTag(current.tag);
+        const latestName = current.displayName || activeSession.displayName;
+        if (latestName !== activeSession.displayName || latestTag !== activeSession.tag) {
+          applySession({ ...activeSession, displayName: latestName, tag: latestTag });
         }
       }
+    }, (err) => {
+      statusEl.textContent = `Members error: ${err.message}`;
     });
 
+    function isExpired(createdAt) {
+      return typeof createdAt === "number" && (Date.now() - createdAt) >= TEN_HOURS_MS;
+    }
+
     function renderMessage(key, data) {
-      if (renderedRows.has(key)) return;
+      if (renderedRows.has(key) || isExpired(data.createdAt)) return;
       const row = document.createElement("article");
       row.className = "msg";
 
       const meta = document.createElement("div");
       meta.className = "meta";
 
+      const authorWrap = document.createElement("span");
+      authorWrap.className = "author-wrap";
+
       const author = document.createElement("span");
       author.className = "author";
       author.textContent = String(data.name || "Unknown");
+      authorWrap.append(author);
+
+      const tagValue = normalizeTag(data.tag);
+      if (tagValue) {
+        const badge = document.createElement("span");
+        badge.className = "tag";
+        badge.textContent = tagValue;
+        authorWrap.append(badge);
+      }
 
       const time = document.createElement("span");
       const ts = typeof data.createdAt === "number" ? new Date(data.createdAt) : null;
       time.textContent = ts ? ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "now";
 
-      meta.append(author, time);
+      meta.append(authorWrap, time);
 
       const body = document.createElement("div");
       body.textContent = String(data.text || "");
@@ -464,7 +593,7 @@
 
     onChildAdded(messagesQuery, (snapshot) => {
       renderMessage(snapshot.key, snapshot.val() || {});
-      statusEl.textContent = "Live";
+      statusEl.textContent = "Live (auto-clears every 10h)";
     }, (err) => {
       statusEl.textContent = `Connection error: ${err.message}`;
     });
@@ -477,22 +606,35 @@
       }
     });
 
-    async function pruneOldMessages() {
+    async function enforceTenHourReset() {
       try {
+        const now = Date.now();
+        let didReset = false;
+        await runTransaction(lastResetRef, (current) => {
+          if (typeof current !== "number" || (now - current) >= TEN_HOURS_MS) {
+            didReset = true;
+            return now;
+          }
+          return current;
+        });
+
+        if (didReset) {
+          await remove(messagesRootRef);
+          return;
+        }
+
         const snap = await get(messagesRootRef);
         if (!snap.exists()) return;
-        const entries = [];
+        const staleDeletes = [];
         snap.forEach((child) => {
-          entries.push({ key: child.key, createdAt: child.val()?.createdAt || 0 });
+          const ts = child.val()?.createdAt;
+          if (isExpired(ts)) {
+            staleDeletes.push(remove(ref(db, `messages/${child.key}`)));
+          }
         });
-        if (entries.length <= MAX_STORED_MESSAGES) return;
-
-        // Push keys are chronological, so sort by key/timestamp and remove the oldest excess
-        entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-        const toDelete = entries.slice(0, entries.length - MAX_STORED_MESSAGES);
-        await Promise.all(toDelete.map((item) => remove(ref(db, `messages/${item.key}`))));
+        if (staleDeletes.length) await Promise.all(staleDeletes);
       } catch {
-        // Ignore permission errors if DB rules restrict deletes to admin
+        // Ignore transient errors
       }
     }
 
@@ -502,6 +644,9 @@
       const text = messageInput.value.trim();
       if (!text) return;
 
+      let effectiveTag = activeSession.tag || "";
+      let effectiveName = activeSession.displayName;
+
       if (!activeSession.isAdmin) {
         const snap = await get(ref(db, `members/${activeSession.key}`));
         const current = snap.val();
@@ -510,18 +655,21 @@
           applySession(null);
           return;
         }
+        effectiveTag = normalizeTag(current.tag);
+        effectiveName = current.displayName || effectiveName;
       }
 
       setChatEnabled(false);
       try {
+        await enforceTenHourReset();
         await push(messagesRootRef, {
-          name: activeSession.displayName,
+          name: effectiveName,
+          tag: effectiveTag,
           accountKey: activeSession.key,
           text,
           createdAt: serverTimestamp()
         });
         messageInput.value = "";
-        await pruneOldMessages();
       } catch (err) {
         statusEl.textContent = `Failed to send: ${err.message}`;
       } finally {
@@ -531,6 +679,7 @@
     });
 
     (async () => {
+      await enforceTenHourReset();
       try {
         const saved = JSON.parse(sessionStorage.getItem("chat_session") || "null");
         if (!saved?.key || !saved?.pin) {
@@ -538,7 +687,17 @@
           return;
         }
         if (saved.key === ADMIN_NAME && saved.pin === ADMIN_PIN) {
-          applySession({ displayName: "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, isAdmin: true });
+          const [adminNameSnap, adminTagSnap] = await Promise.all([
+            get(ref(db, "meta/adminDisplayName")),
+            get(ref(db, "meta/adminTag"))
+          ]);
+          applySession({
+            displayName: adminNameSnap.val() || "Angelo",
+            key: ADMIN_NAME,
+            pin: ADMIN_PIN,
+            tag: normalizeTag(adminTagSnap.val() || "ADMIN"),
+            isAdmin: true
+          });
           return;
         }
         const snap = await get(ref(db, `members/${saved.key}`));
@@ -548,6 +707,7 @@
             displayName: current.displayName || saved.displayName,
             key: saved.key,
             pin: String(current.pin),
+            tag: normalizeTag(current.tag),
             isAdmin: false
           });
         } else {
