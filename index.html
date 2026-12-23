@@ -61,7 +61,8 @@
       padding: 5px 11px;
       cursor: pointer;
     }
-    button:hover { border-color: var(--accent); }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.active-tab { background: var(--accent); color: #0b1120; border-color: var(--accent); font-weight: 600; }
     button.primary {
       background: var(--accent);
@@ -75,7 +76,6 @@
     .view { flex: 1; display: none; flex-direction: column; min-height: 0; }
     .view.active { display: flex; }
 
-    /* Chat View */
     #messages {
       flex: 1;
       overflow-y: auto;
@@ -143,7 +143,6 @@
     }
     input:focus, select:focus { outline: none; border-color: var(--accent); }
 
-    /* Games View */
     .games-layout {
       flex: 1;
       display: flex;
@@ -215,11 +214,7 @@
     .bar-a { background: var(--accent); height: 100%; }
     .bar-b { background: var(--ok); height: 100%; }
 
-    .draw-board-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
+    .draw-board-wrap { display: flex; flex-direction: column; gap: 8px; }
     canvas#draw-canvas {
       width: 100%;
       max-width: 720px;
@@ -247,7 +242,6 @@
       font-weight: 700;
     }
 
-    /* Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -303,7 +297,6 @@
       </div>
     </header>
 
-    <!-- CHAT VIEW -->
     <section id="view-chat" class="view active">
       <div id="messages" aria-live="polite"></div>
       <div id="status">Connecting...</div>
@@ -313,7 +306,6 @@
       </form>
     </section>
 
-    <!-- GAMES VIEW -->
     <section id="view-games" class="view">
       <div class="games-layout">
         <div class="game-toolbar">
@@ -350,7 +342,6 @@
     </section>
   </main>
 
-  <!-- Account Login Modal -->
   <div id="auth-modal" class="modal-backdrop">
     <div class="modal">
       <h2>Sign in to your account</h2>
@@ -364,7 +355,6 @@
     </div>
   </div>
 
-  <!-- Individual Display Name Modal -->
   <div id="name-modal" class="modal-backdrop" hidden>
     <div class="modal">
       <div class="row" style="justify-content:space-between;align-items:center;">
@@ -380,7 +370,6 @@
     </div>
   </div>
 
-  <!-- Admin Account Manager Modal -->
   <div id="admin-modal" class="modal-backdrop" hidden>
     <div class="modal">
       <div class="row" style="justify-content:space-between;align-items:center;">
@@ -408,7 +397,7 @@
     import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
     import {
       getDatabase, ref, set, remove, get, push, query, limitToLast,
-      onChildAdded, onChildRemoved, onValue, serverTimestamp
+      onChildAdded, onChildRemoved, onValue, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
 
     const ADMIN_NAME = "angelo";
@@ -483,10 +472,9 @@
     const messageCache = new Map();
     let allGamesState = {};
     let currentGameKey = gamePicker.value;
+    let lastStageSig = "";
     let drawColor = "#0f172a";
     let drawSize = 4;
-    let isDrawing = false;
-    let lastStrokeSig = "";
 
     const DRAWING_WORDS = [
       "jeepney", "adobo", "halo-halo", "bahay kubo", "sampaguita", "lechon",
@@ -523,7 +511,7 @@
     const COLORS = ["NEON", "EMBER", "COBALT", "MINT", "SOLAR"];
 
     function normalizeKey(name) {
-      return name.trim().toLowerCase().replace(/[.#$[\]/]/g, "_");
+      return String(name || "").trim().toLowerCase().replace(/[.#$[\]/]/g, "_");
     }
     function normalizeTag(raw) {
       return String(raw || "").trim().slice(0, 8);
@@ -533,7 +521,9 @@
       return activeSession.tag ? `${activeSession.displayName} [${activeSession.tag}]` : activeSession.displayName;
     }
     function esc(s) {
-      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
     }
 
     function setTab(tab) {
@@ -542,7 +532,10 @@
       viewGames.classList.toggle("active", !isChat);
       tabChatBtn.classList.toggle("active-tab", isChat);
       tabGamesBtn.classList.toggle("active-tab", !isChat);
-      if (!isChat) renderGameStage();
+      if (!isChat) {
+        lastStageSig = "";
+        renderGameStage(true);
+      }
     }
     tabChatBtn.addEventListener("click", () => setTab("chat"));
     tabGamesBtn.addEventListener("click", () => setTab("games"));
@@ -620,7 +613,8 @@
         setChatEnabled(false, "Sign in with an account created by Angelo...");
         authModal.hidden = false;
         rebuildMessagesView();
-        renderGameStage();
+        lastStageSig = "";
+        renderGameStage(true);
         return;
       }
       sessionStorage.setItem("chat_session", JSON.stringify(session));
@@ -632,30 +626,57 @@
       authModal.hidden = true;
       setChatEnabled(true, `Message as ${session.displayName}...`);
       rebuildMessagesView();
-      renderGameStage();
+      lastStageSig = "";
+      renderGameStage(true);
       messageInput.focus();
     }
 
     async function verifyAndLogin(rawName, rawPin) {
-      const displayName = rawName.trim().slice(0, 30);
-      const pin = rawPin.trim();
+      const displayName = String(rawName || "").trim().slice(0, 30);
+      const pin = String(rawPin || "").trim();
       const key = normalizeKey(displayName);
       if (!displayName || !pin) return;
 
       if (key === ADMIN_NAME) {
-        if (pin !== ADMIN_PIN) { authError.textContent = "Wrong admin PIN for Angelo."; return; }
-        const [nSnap, tSnap] = await Promise.all([get(ref(db, "meta/adminDisplayName")), get(ref(db, "meta/adminTag"))]);
+        if (pin !== ADMIN_PIN) {
+          authError.textContent = "Wrong admin PIN for Angelo.";
+          return;
+        }
+        let adminName = "Angelo";
+        let adminTag = "ADMIN";
+        try {
+          const [nSnap, tSnap] = await Promise.all([
+            get(ref(db, "meta/adminDisplayName")),
+            get(ref(db, "meta/adminTag"))
+          ]);
+          if (nSnap.exists() && nSnap.val()) adminName = String(nSnap.val());
+          if (tSnap.exists() && tSnap.val() !== null) adminTag = normalizeTag(tSnap.val());
+        } catch {
+          // Ignore meta read errors so admin can still enter
+        }
         authError.textContent = "";
-        applySession({ displayName: nSnap.val() || "Angelo", key: ADMIN_NAME, pin: ADMIN_PIN, tag: normalizeTag(tSnap.val() || "ADMIN"), isAdmin: true });
+        applySession({ displayName: adminName, key: ADMIN_NAME, pin: ADMIN_PIN, tag: adminTag, isAdmin: true });
         return;
       }
 
       const snap = await get(ref(db, `members/${key}`));
       const record = snap.val();
-      if (!record || !record.approved) { authError.textContent = "No account found. Ask Angelo to create your name and PIN."; return; }
-      if (String(record.pin) !== pin) { authError.textContent = "Incorrect PIN for that account."; return; }
+      if (!record || !record.approved) {
+        authError.textContent = "No account found. Ask Angelo to create your name and PIN.";
+        return;
+      }
+      if (String(record.pin || "").trim() !== pin) {
+        authError.textContent = "Incorrect PIN for that account.";
+        return;
+      }
       authError.textContent = "";
-      applySession({ displayName: record.displayName || displayName, key, pin: String(record.pin), tag: normalizeTag(record.tag), isAdmin: false });
+      applySession({
+        displayName: record.displayName || displayName,
+        key,
+        pin,
+        tag: normalizeTag(record.tag),
+        isAdmin: false
+      });
     }
 
     authForm.addEventListener("submit", async (e) => {
@@ -763,7 +784,7 @@
       renderMembers(members);
       if (activeSession && !activeSession.isAdmin) {
         const current = members[activeSession.key];
-        if (!current || !current.approved || String(current.pin) !== String(activeSession.pin)) {
+        if (!current || !current.approved || String(current.pin || "").trim() !== String(activeSession.pin)) {
           statusEl.textContent = "Account removed or PIN changed. Sign in again.";
           applySession(null);
           return;
@@ -774,12 +795,16 @@
           applySession({ ...activeSession, displayName: latestName, tag: latestTag });
         }
       }
+    }, (err) => {
+      statusEl.textContent = `Members read error: ${err.message}`;
     });
 
     onChildAdded(messagesQuery, (snapshot) => {
       messageCache.set(snapshot.key, snapshot.val() || {});
       rebuildMessagesView();
       statusEl.textContent = `Live · keeps newest ${MAX_STORED_MESSAGES} · expires after 10h`;
+    }, (err) => {
+      statusEl.textContent = `Messages error: ${err.message}`;
     });
     onChildRemoved(messagesQuery, (snapshot) => {
       messageCache.delete(snapshot.key);
@@ -825,7 +850,7 @@
       if (!activeSession.isAdmin) {
         const snap = await get(ref(db, `members/${activeSession.key}`));
         const current = snap.val();
-        if (!current || !current.approved || String(current.pin) !== String(activeSession.pin)) {
+        if (!current || !current.approved || String(current.pin || "").trim() !== String(activeSession.pin)) {
           statusEl.textContent = "Account invalid or removed.";
           applySession(null);
           return;
@@ -846,56 +871,55 @@
     /* ================= 21 MINIGAMES ================= */
     onValue(gamesRootRef, (snap) => {
       allGamesState = snap.val() || {};
-      if (viewGames.classList.contains("active")) renderGameStage();
+      if (viewGames.classList.contains("active")) renderGameStage(false);
     });
 
     gamePicker.addEventListener("change", () => {
       currentGameKey = gamePicker.value;
-      renderGameStage();
+      lastStageSig = "";
+      renderGameStage(true);
     });
 
     function defaultGameState(key) {
       switch (key) {
         case "drawing": return {
-          status: "lobby", // lobby | playing | ended
-          drawerKey: "", drawerName: "", drawerIndex: -1,
-          word: "", endsAt: 0, durationSec: 60,
-          strokes: [], guesses: [], winner: "", scores: {}
+          status: "lobby", drawerKey: "", drawerName: "", drawerIndex: -1,
+          word: "", endsAt: 0, durationSec: 60, strokes: [], guesses: [], winner: "", scores: {}, joined: {}
         };
-        case "ttt": return { board: Array(9).fill(""), turn: "X", players: { X: "", O: "" }, winner: "" };
-        case "rps": return { choices: {}, scores: {} };
-        case "guess": return { target: Math.floor(Math.random() * 100) + 1, guesses: [], winner: "" };
-        case "poll": return { question: "What should we do next?", options: ["Chat", "Games", "Chill"], votes: {} };
-        case "wordchain": return { words: [], lastLetter: "", streak: 0 };
-        case "bomb": return { holder: "", startedAt: Date.now(), durationSec: 25, popped: false };
-        case "tod": return { prompt: TOD_PROMPTS[0], history: [] };
-        case "wyr": return { idx: 0, votes: {} };
+        case "ttt": return { board: Array(9).fill(""), turn: "X", players: { X: "", O: "" }, winner: "", joined: {} };
+        case "rps": return { choices: {}, scores: {}, joined: {} };
+        case "guess": return { target: Math.floor(Math.random() * 100) + 1, guesses: [], winner: "", joined: {} };
+        case "poll": return { question: "What should we do next?", options: ["Chat", "Games", "Chill"], votes: {}, joined: {} };
+        case "wordchain": return { words: [], lastLetter: "", streak: 0, joined: {} };
+        case "bomb": return { holder: "", startedAt: Date.now(), durationSec: 25, popped: false, joined: {} };
+        case "tod": return { prompt: TOD_PROMPTS[0], history: [], joined: {} };
+        case "wyr": return { idx: 0, votes: {}, joined: {} };
         case "math": {
           const a = Math.floor(Math.random() * 20) + 5, b = Math.floor(Math.random() * 20) + 5;
-          return { a, b, answer: a + b, scores: {}, winner: "" };
+          return { a, b, answer: a + b, scores: {}, winner: "", joined: {} };
         }
-        case "emoji": return { strip: [] };
-        case "hangman": return { word: "PLANET", guessed: [], strikes: 0, host: "" };
-        case "twentyq": return { host: "", left: 20, log: [] };
-        case "coin": return { picks: {}, result: "", scores: {} };
-        case "dice": return { rolls: {} };
-        case "trivia": return { qIdx: 0, answers: {}, scores: {} };
-        case "typerace": return { phrase: "chatroom arcade live", finishers: [] };
-        case "color": return { target: COLORS[0], scores: {} };
-        case "imposter": return { pairIdx: 0, votes: {}, revealed: false };
-        case "sentence": return { starter: SENTENCE_STARTERS[0], lines: [], votes: {} };
-        case "freeze": return { startedAt: Date.now(), targetSec: 10, locks: {} };
-        default: return {};
+        case "emoji": return { strip: [], joined: {} };
+        case "hangman": return { word: "PLANET", guessed: [], strikes: 0, host: "", joined: {} };
+        case "twentyq": return { host: "", left: 20, log: [], joined: {} };
+        case "coin": return { picks: {}, result: "", scores: {}, joined: {} };
+        case "dice": return { rolls: {}, joined: {} };
+        case "trivia": return { qIdx: 0, answers: {}, scores: {}, joined: {} };
+        case "typerace": return { phrase: "chatroom arcade live", finishers: [], joined: {} };
+        case "color": return { target: COLORS[0], scores: {}, joined: {} };
+        case "imposter": return { pairIdx: 0, votes: {}, revealed: false, joined: {} };
+        case "sentence": return { starter: SENTENCE_STARTERS[0], lines: [], votes: {}, joined: {} };
+        case "freeze": return { startedAt: Date.now(), targetSec: 10, locks: {}, joined: {} };
+        default: return { joined: {} };
       }
     }
 
     async function patchGame(patchFn) {
       if (!activeSession) return;
       const gRef = ref(db, `games/${currentGameKey}`);
-      const snap = await get(gRef);
-      const curr = { ...defaultGameState(currentGameKey), ...(snap.val() || {}) };
-      const next = patchFn(curr) || curr;
-      await set(gRef, next);
+      await runTransaction(gRef, (curr) => {
+        const base = { ...defaultGameState(currentGameKey), ...(curr || {}) };
+        return patchFn(base) || base;
+      });
     }
 
     joinGameBtn.addEventListener("click", async () => {
@@ -912,7 +936,11 @@
 
     resetGameBtn.addEventListener("click", async () => {
       if (!activeSession) return;
-      await set(ref(db, `games/${currentGameKey}`), defaultGameState(currentGameKey));
+      const currentJoined = allGamesState[currentGameKey]?.joined || {};
+      await set(ref(db, `games/${currentGameKey}`), {
+        ...defaultGameState(currentGameKey),
+        joined: currentJoined
+      });
     });
 
     function checkTTTWin(b) {
@@ -946,12 +974,27 @@
       }
     }
 
-    function renderGameStage() {
+    function buildStageSignature(g) {
+      const copy = { ...g };
+      if (currentGameKey === "drawing") {
+        delete copy.strokes;
+        delete copy.endsAt;
+      }
+      return `${currentGameKey}|${activeSession?.key || ""}|${JSON.stringify(copy)}`;
+    }
+
+    function renderGameStage(force = false) {
       if (!activeSession) { gameStage.innerHTML = "Sign in to join minigames."; return; }
       const g = { ...defaultGameState(currentGameKey), ...(allGamesState[currentGameKey] || {}) };
-      const meKey = activeSession.key;
-      const meName = playerLabel();
+      const sig = buildStageSignature(g);
 
+      if (!force && sig === lastStageSig) {
+        if (currentGameKey === "drawing") paintCanvasStrokes(g.strokes || []);
+        return;
+      }
+      lastStageSig = sig;
+
+      const meKey = activeSession.key;
       let html = `<h3>${esc(gamePicker.selectedOptions[0].textContent)}</h3>${renderJoinedPills(g)}`;
 
       if (currentGameKey === "drawing") {
@@ -1096,45 +1139,47 @@
         const canvas = document.getElementById("draw-canvas");
         if (canvas && isDrawer) {
           let activeStroke = null;
+          let activePointerId = null;
+
           const getPt = (e) => {
             const rect = canvas.getBoundingClientRect();
-            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
             return {
-              x: Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)),
-              y: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height))
+              x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
+              y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height))
             };
           };
-          const start = (e) => {
-            e.preventDefault();
-            isDrawing = true;
-            activeStroke = { color: drawColor, size: drawSize, pts: [getPt(e)] };
-          };
-          const move = (e) => {
-            if (!isDrawing || !activeStroke) return;
-            e.preventDefault();
-            activeStroke.pts.push(getPt(e));
-            paintCanvasStrokes([...(g.strokes || []), activeStroke]);
-          };
-          const end = async () => {
-            if (!isDrawing || !activeStroke) return;
-            isDrawing = false;
+
+          const finishStroke = async (e) => {
+            if (activePointerId !== e.pointerId || !activeStroke) return;
+            activePointerId = null;
             const done = activeStroke;
             activeStroke = null;
-            const sig = JSON.stringify(done.pts.slice(0, 2));
-            if (sig === lastStrokeSig) return;
-            lastStrokeSig = sig;
+            if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+            if (done.pts.length < 2) return;
             await patchGame((curr) => {
               curr.strokes = [...(curr.strokes || []).slice(-120), done];
               return curr;
             });
           };
-          canvas.addEventListener("mousedown", start);
-          canvas.addEventListener("mousemove", move);
-          window.addEventListener("mouseup", end, { once: true });
-          canvas.addEventListener("touchstart", start, { passive: false });
-          canvas.addEventListener("touchmove", move, { passive: false });
-          canvas.addEventListener("touchend", end, { once: true });
+
+          canvas.addEventListener("pointerdown", (e) => {
+            if (activePointerId !== null) return;
+            e.preventDefault();
+            activePointerId = e.pointerId;
+            canvas.setPointerCapture?.(e.pointerId);
+            activeStroke = { color: drawColor, size: drawSize, pts: [getPt(e)] };
+          });
+
+          canvas.addEventListener("pointermove", (e) => {
+            if (activePointerId !== e.pointerId || !activeStroke) return;
+            e.preventDefault();
+            activeStroke.pts.push(getPt(e));
+            const baseStrokes = (allGamesState.drawing?.strokes) || g.strokes || [];
+            paintCanvasStrokes([...baseStrokes, activeStroke]);
+          });
+
+          canvas.addEventListener("pointerup", finishStroke);
+          canvas.addEventListener("pointercancel", finishStroke);
         }
 
         document.getElementById("draw-guess-form")?.addEventListener("submit", async (e) => {
@@ -1144,4 +1189,175 @@
           if (!guess) return;
           await patchGame((curr) => {
             curr.guesses = [...(curr.guesses || []), `${meName}: ${guess}`];
-            if (curr.status === "playing" && guess.toLowerCase()
+            if (curr.status === "playing" && guess.toLowerCase() === String(curr.word || "").toLowerCase()) {
+              curr.status = "ended";
+              curr.winner = meName;
+              curr.scores = curr.scores || {};
+              curr.scores[meKey] = (curr.scores[meKey] || 0) + 2;
+              if (curr.drawerKey) curr.scores[curr.drawerKey] = (curr.scores[curr.drawerKey] || 0) + 1;
+              curr.guesses.push(`Correct! ${meName} guessed "${curr.word}"!`);
+            }
+            return curr;
+          });
+          input.value = "";
+        });
+      }
+
+      document.getElementById("claim-x")?.addEventListener("click", () => patchGame(curr => { curr.players.X = meName; return curr; }));
+      document.getElementById("claim-o")?.addEventListener("click", () => patchGame(curr => { curr.players.O = meName; return curr; }));
+      document.querySelectorAll(".ttt-cell").forEach(btn => btn.addEventListener("click", () => patchGame(curr => {
+        const i = Number(btn.dataset.i);
+        if (curr.winner || curr.board[i]) return curr;
+        curr.board[i] = curr.turn;
+        curr.winner = checkTTTWin(curr.board);
+        curr.turn = curr.turn === "X" ? "O" : "X";
+        return curr;
+      })));
+      document.querySelectorAll(".rps-pick").forEach(btn => btn.addEventListener("click", () => patchGame(curr => { curr.choices[meKey] = btn.dataset.c; return curr; })));
+      document.getElementById("guess-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = Number(document.getElementById("guess-val").value);
+        patchGame(curr => {
+          const hint = val === curr.target ? "WINNER!" : (val < curr.target ? "Higher" : "Lower");
+          if (val === curr.target && !curr.winner) curr.winner = meName;
+          curr.guesses.push(`${meName}: ${val} (${hint})`);
+          return curr;
+        });
+      });
+      document.querySelectorAll(".poll-vote").forEach(btn => btn.addEventListener("click", () => patchGame(curr => { curr.votes[meKey] = Number(btn.dataset.i); return curr; })));
+      document.getElementById("wc-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const w = document.getElementById("wc-input").value.trim().toLowerCase();
+        patchGame(curr => {
+          if (curr.lastLetter && w[0] !== curr.lastLetter) return curr;
+          curr.words.push(`${meName}: ${w}`);
+          curr.lastLetter = w[w.length - 1];
+          curr.streak = (curr.streak || 0) + 1;
+          return curr;
+        });
+      });
+      document.getElementById("pass-bomb")?.addEventListener("click", () => patchGame(curr => { curr.holder = meName; return curr; }));
+      document.getElementById("spin-tod")?.addEventListener("click", () => patchGame(curr => { curr.prompt = TOD_PROMPTS[Math.floor(Math.random()*TOD_PROMPTS.length)]; return curr; }));
+      document.querySelectorAll(".wyr-btn").forEach(btn => btn.addEventListener("click", () => patchGame(curr => { curr.votes[meKey] = btn.dataset.v; return curr; })));
+      document.getElementById("math-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const ans = Number(document.getElementById("math-ans").value);
+        patchGame(curr => { if (ans === curr.answer && !curr.winner) curr.winner = meName; return curr; });
+      });
+      document.getElementById("emoji-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = document.getElementById("emoji-val").value.trim();
+        patchGame(curr => { curr.strip.push(`${meName}: ${v}`); return curr; });
+      });
+      document.getElementById("hm-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const ch = document.getElementById("hm-let").value.trim().toUpperCase();
+        patchGame(curr => {
+          if (!curr.guessed.includes(ch)) {
+            curr.guessed.push(ch);
+            if (!String(curr.word).toUpperCase().includes(ch)) curr.strikes = (curr.strikes||0) + 1;
+          }
+          return curr;
+        });
+      });
+      document.getElementById("hm-set")?.addEventListener("click", () => {
+        const w = prompt("Secret word:");
+        if (w) patchGame(curr => ({ ...defaultGameState("hangman"), word: w.trim().toUpperCase(), host: meName, joined: curr.joined }));
+      });
+      document.getElementById("tq-host")?.addEventListener("click", () => patchGame(curr => { curr.host = meName; return curr; }));
+      document.getElementById("tq-yes")?.addEventListener("click", () => patchGame(curr => { curr.log.push("Host: YES"); return curr; }));
+      document.getElementById("tq-no")?.addEventListener("click", () => patchGame(curr => { curr.log.push("Host: NO"); return curr; }));
+      document.getElementById("tq-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = document.getElementById("tq-q").value.trim();
+        patchGame(curr => { curr.log.push(`${meName}: ${q}`); curr.left = Math.max(0, (curr.left??20) - 1); return curr; });
+      });
+      document.querySelectorAll(".coin-pick").forEach(btn => btn.addEventListener("click", () => patchGame(curr => { curr.picks[meKey] = btn.dataset.c; return curr; })));
+      document.getElementById("flip-coin")?.addEventListener("click", () => patchGame(curr => { curr.result = Math.random() < 0.5 ? "Heads" : "Tails"; return curr; }));
+      document.getElementById("roll-dice")?.addEventListener("click", () => patchGame(curr => {
+        const d1 = Math.floor(Math.random()*6)+1, d2 = Math.floor(Math.random()*6)+1;
+        curr.rolls[meKey] = { name: meName, total: d1 + d2 };
+        return curr;
+      }));
+      document.querySelectorAll(".triv-btn").forEach(btn => btn.addEventListener("click", () => patchGame(curr => {
+        const item = TRIVIA_BANK[(curr.qIdx||0) % TRIVIA_BANK.length];
+        curr.answers[meKey] = Number(btn.dataset.i) === item.ans ? "Correct" : "Wrong";
+        return curr;
+      })));
+      document.getElementById("triv-next")?.addEventListener("click", () => patchGame(curr => { curr.qIdx = (curr.qIdx||0) + 1; curr.answers = {}; return curr; }));
+      document.getElementById("tr-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = document.getElementById("tr-in").value.trim();
+        const phrase = (allGamesState[currentGameKey]?.phrase) || "chatroom arcade live";
+        if (val === phrase) {
+          patchGame(curr => { if (!curr.finishers.includes(meName)) curr.finishers.push(meName); return curr; });
+        }
+      });
+      document.querySelectorAll(".col-btn").forEach(btn => btn.addEventListener("click", () => patchGame(curr => {
+        const target = curr.target || COLORS[0];
+        if (btn.dataset.c === target) curr.target = COLORS[Math.floor(Math.random()*COLORS.length)];
+        return curr;
+      })));
+      document.querySelectorAll(".imp-vote").forEach(btn => btn.addEventListener("click", () => patchGame(curr => { curr.votes[meKey] = btn.dataset.k; return curr; })));
+      document.getElementById("sen-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = document.getElementById("sen-in").value.trim();
+        patchGame(curr => { curr.lines.push({ name: meName, text }); return curr; });
+      });
+      document.getElementById("lock-freeze")?.addEventListener("click", () => patchGame(curr => {
+        const t = ((Date.now() - (curr.startedAt || Date.now())) / 1000).toFixed(1);
+        curr.locks[meKey] = { name: meName, time: t };
+        return curr;
+      }));
+    }
+
+    setInterval(async () => {
+      const d = allGamesState.drawing;
+      if (!d || d.status !== "playing") return;
+      const rem = Math.max(0, Math.ceil(((d.endsAt || 0) - Date.now()) / 1000));
+      const badge = document.getElementById("draw-timer");
+      if (badge && currentGameKey === "drawing") badge.textContent = `${rem}s`;
+      if (rem === 0 && activeSession && d.drawerKey === activeSession.key) {
+        await patchGame((curr) => {
+          if (curr.status === "playing" && Date.now() >= (curr.endsAt || 0)) {
+            curr.status = "ended";
+            curr.guesses = [...(curr.guesses || []), `Time's up! Word was "${curr.word}".`];
+          }
+          return curr;
+        });
+      }
+    }, 1000);
+
+    (async () => {
+      await pruneExpiredAndExcessMessages();
+      setInterval(pruneExpiredAndExcessMessages, 15 * 60 * 1000);
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("chat_session") || "null");
+        if (!saved?.key || !saved?.pin) { applySession(null); return; }
+        if (saved.key === ADMIN_NAME && saved.pin === ADMIN_PIN) {
+          let adminName = "Angelo";
+          let adminTag = "ADMIN";
+          try {
+            const [nSnap, tSnap] = await Promise.all([get(ref(db, "meta/adminDisplayName")), get(ref(db, "meta/adminTag"))]);
+            if (nSnap.exists() && nSnap.val()) adminName = String(nSnap.val());
+            if (tSnap.exists() && tSnap.val() !== null) adminTag = normalizeTag(tSnap.val());
+          } catch {}
+          applySession({ displayName: adminName, key: ADMIN_NAME, pin: ADMIN_PIN, tag: adminTag, isAdmin: true });
+          return;
+        }
+        const snap = await get(ref(db, `members/${saved.key}`));
+        const current = snap.val();
+        if (current && current.approved && String(current.pin || "").trim() === String(saved.pin)) {
+          applySession({
+            displayName: current.displayName || saved.displayName,
+            key: saved.key,
+            pin: String(saved.pin),
+            tag: normalizeTag(current.tag),
+            isAdmin: false
+          });
+        } else applySession(null);
+      } catch { applySession(null); }
+    })();
+  </script>
+</body>
+</html>
